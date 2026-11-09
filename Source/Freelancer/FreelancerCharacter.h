@@ -9,6 +9,8 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UFreelancerMovementComponent;
+class UFlightHeatComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -30,6 +32,10 @@ class AFreelancerCharacter : public ACharacter
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FollowCamera;
+
+	/** Suit flight heat limit */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UFlightHeatComponent* FlightHeat;
 	
 protected:
 
@@ -49,10 +55,58 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MouseLookAction;
 
+	/** Flight: hold to descend while hovering */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyDescendAction;
+
+	/** Flight: hold to boost into forward flight */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyBoostAction;
+
+	/** Flight: press to cut the jets and drop */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyDropAction;
+
+	/** True while a suit is worn. Flight only works in a suit (missions, not hubs or the ship). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Suit")
+	bool bSuitEquipped = true;
+
+	// --- Flight camera ---
+
+	/** Camera boom length while walking (cm). */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float WalkArmLength = 400.f;
+
+	/** Camera boom length while flying; it moves further out with speed (cm). */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float FlightArmLength = 550.f;
+
+	/** Extra boom length at full forward speed (cm). */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float FlightArmSpeedBonus = 200.f;
+
+	/** Field of view while walking (degrees). */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float WalkFOV = 90.f;
+
+	/** Field of view at full forward flight speed (degrees). */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float FlightMaxFOV = 110.f;
+
+	/** How quickly the camera eases toward its target length/FOV. */
+	UPROPERTY(EditAnywhere, Category="Camera|Flight")
+	float CameraInterpSpeed = 4.f;
+
+	/** Show an on-screen flight debug readout (state, speed, heat). */
+	UPROPERTY(EditAnywhere, Category="Debug")
+	bool bShowFlightDebug = true;
+
 public:
 
 	/** Constructor */
-	AFreelancerCharacter();	
+	AFreelancerCharacter(const FObjectInitializer& ObjectInitializer);
+
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 
@@ -66,6 +120,21 @@ protected:
 
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
+
+	void FlyDescendStarted();
+	void FlyDescendCompleted();
+	void FlyBoostStarted();
+	void FlyBoostCompleted();
+	void FlyDrop();
+
+	/** Push held ascend/descend input to the movement component. */
+	void UpdateFlightVerticalInput();
+
+	void UpdateFlightCamera(float DeltaSeconds);
+	void DrawFlightDebug() const;
+
+	bool bAscendHeld = false;
+	bool bDescendHeld = false;
 
 public:
 
@@ -92,5 +161,11 @@ public:
 
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+
+	/** Returns the suit flight movement component **/
+	UFreelancerMovementComponent* GetFreelancerMovement() const;
+
+	/** Returns FlightHeat subobject **/
+	FORCEINLINE UFlightHeatComponent* GetFlightHeat() const { return FlightHeat; }
 };
 

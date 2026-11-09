@@ -11,9 +11,15 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Freelancer.h"
+#include "FreelancerMovementComponent.h"
+#include "FlightHeatComponent.h"
+#include "Engine/Engine.h"
 
-AFreelancerCharacter::AFreelancerCharacter()
+AFreelancerCharacter::AFreelancerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UFreelancerMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	PrimaryActorTick.bCanEverTick = true;
+
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 		
@@ -46,6 +52,9 @@ AFreelancerCharacter::AFreelancerCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
+	// Suit flight heat
+	FlightHeat = CreateDefaultSubobject<UFlightHeatComponent>(TEXT("FlightHeat"));
+
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
 }
@@ -56,8 +65,25 @@ void AFreelancerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
 		
 		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+		// Jumping (jump again in mid-air to start flying; hold in flight to ascend)
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AFreelancerCharacter::DoJumpStart);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &AFreelancerCharacter::DoJumpEnd);
+
+		// Flight
+		if (FlyDescendAction)
+		{
+			EnhancedInputComponent->BindAction(FlyDescendAction, ETriggerEvent::Started, this, &AFreelancerCharacter::FlyDescendStarted);
+			EnhancedInputComponent->BindAction(FlyDescendAction, ETriggerEvent::Completed, this, &AFreelancerCharacter::FlyDescendCompleted);
+		}
+		if (FlyBoostAction)
+		{
+			EnhancedInputComponent->BindAction(FlyBoostAction, ETriggerEvent::Started, this, &AFreelancerCharacter::FlyBoostStarted);
+			EnhancedInputComponent->BindAction(FlyBoostAction, ETriggerEvent::Completed, this, &AFreelancerCharacter::FlyBoostCompleted);
+		}
+		if (FlyDropAction)
+		{
+			EnhancedInputComponent->BindAction(FlyDropAction, ETriggerEvent::Started, this, &AFreelancerCharacter::FlyDrop);
+		}
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AFreelancerCharacter::Move);
@@ -122,12 +148,145 @@ void AFreelancerCharacter::DoLook(float Yaw, float Pitch)
 
 void AFreelancerCharacter::DoJumpStart()
 {
+	bAscendHeld = true;
+	UFreelancerMovementComponent* Movement = GetFreelancerMovement();
+
+	// Jump again in mid-air: light the jets
+	if (Movement && bSuitEquipped && Movement->IsFalling() && (!FlightHeat || FlightHeat->CanFly()))
+	{
+		Movement->StartFlight();
+	}
+
+	if (Movement && Movement->IsInFlight())
+	{
+		UpdateFlightVerticalInput();
+		return;
+	}
+
 	// signal the character to jump
 	Jump();
 }
 
 void AFreelancerCharacter::DoJumpEnd()
 {
+	bAscendHeld = false;
+	UpdateFlightVerticalInput();
+
 	// signal the character to stop jumping
 	StopJumping();
+}
+
+UFreelancerMovementComponent* AFreelancerCharacter::GetFreelancerMovement() const
+{
+	return Cast<UFreelancerMovementComponent>(GetCharacterMovement());
+}
+
+void AFreelancerCharacter::FlyDescendStarted()
+{
+	bDescendHeld = true;
+	UpdateFlightVerticalInput();
+}
+
+void AFreelancerCharacter::FlyDescendCompleted()
+{
+	bDescendHeld = false;
+	UpdateFlightVerticalInput();
+}
+
+void AFreelancerCharacter::FlyBoostStarted()
+{
+	if (UFreelancerMovementComponent* Movement = GetFreelancerMovement())
+	{
+		Movement->SetWantsBoost(true);
+	}
+}
+
+void AFreelancerCharacter::FlyBoostCompleted()
+{
+	if (UFreelancerMovementComponent* Movement = GetFreelancerMovement())
+	{
+		Movement->SetWantsBoost(false);
+	}
+}
+
+void AFreelancerCharacter::FlyDrop()
+{
+	if (UFreelancerMovementComponent* Movement = GetFreelancerMovement())
+	{
+		Movement->StopFlight();
+	}
+}
+
+void AFreelancerCharacter::UpdateFlightVerticalInput()
+{
+	if (UFreelancerMovementComponent* Movement = GetFreelancerMovement())
+	{
+		Movement->SetVerticalInput((bAscendHeld ? 1.f : 0.f) - (bDescendHeld ? 1.f : 0.f));
+	}
+}
+
+void AFreelancerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	UpdateFlightCamera(DeltaSeconds);
+
+	if (bShowFlightDebug && IsLocallyControlled())
+	{
+		DrawFlightDebug();
+	}
+}
+
+void AFreelancerCharacter::UpdateFlightCamera(float DeltaSeconds)
+{
+	const UFreelancerMovementComponent* Movement = GetFreelancerMovement();
+	if (!Movement || !CameraBoom || !FollowCamera)
+	{
+		return;
+	}
+
+	const bool bFlying = Movement->IsInFlight();
+	const float SpeedFraction = (bFlying && Movement->ForwardMaxSpeed > 0.f)
+		? FMath::Clamp(GetVelocity().Size() / Movement->ForwardMaxSpeed, 0.f, 1.f)
+		: 0.f;
+
+	const float TargetArm = bFlying ? FlightArmLength + FlightArmSpeedBonus * SpeedFraction : WalkArmLength;
+	const float TargetFOV = bFlying ? FMath::Lerp(WalkFOV, FlightMaxFOV, SpeedFraction) : WalkFOV;
+
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, CameraInterpSpeed);
+	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, CameraInterpSpeed));
+	CameraBoom->bEnableCameraLag = bFlying;
+	CameraBoom->CameraLagSpeed = 12.f;
+}
+
+void AFreelancerCharacter::DrawFlightDebug() const
+{
+	if (!GEngine)
+	{
+		return;
+	}
+	const UFreelancerMovementComponent* Movement = GetFreelancerMovement();
+	if (!Movement)
+	{
+		return;
+	}
+
+	const TCHAR* StateName = TEXT("Ground");
+	switch (Movement->GetFlightState())
+	{
+	case EFlightState::Hover:   StateName = TEXT("HOVER"); break;
+	case EFlightState::Forward: StateName = TEXT("FORWARD"); break;
+	default:                    StateName = Movement->IsFalling() ? TEXT("Falling") : TEXT("Ground"); break;
+	}
+
+	const float SpeedKmh = GetVelocity().Size() * 0.036f; // cm/s -> km/h
+	const float Heat = FlightHeat ? FlightHeat->GetHeat() : 0.f;
+	const bool bOverheated = FlightHeat && FlightHeat->IsOverheated();
+
+	const FString Line = FString::Printf(TEXT("Flight: %s  |  boost %.2f  |  %.0f km/h (%.0f cm/s)  |  alt %.0f cm  |  heat %.0f%s"),
+		StateName, Movement->GetBoostAlpha(), SpeedKmh, GetVelocity().Size(), GetActorLocation().Z, Heat,
+		bOverheated ? TEXT("  OVERHEATED") : TEXT(""));
+
+	GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()), 0.f,
+		bOverheated ? FColor::Red : FColor::Cyan, Line);
 }
