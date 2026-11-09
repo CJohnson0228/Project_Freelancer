@@ -13,7 +13,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOverheatChanged, bool, bOverheate
 /**
  * Heat limit on suit flight.
  *
- * Flying builds heat (forward flight faster than hover). Reaching MaxHeat overheats the suit:
+ * Flying builds heat (travel flight faster than hover). Reaching MaxHeat overheats the suit:
  * the jets cut out and you fall. You can't fly again until heat cools to RecoverFraction * MaxHeat.
  * Cooling starts CoolDelay seconds after you stop flying and is fastest on the ground.
  *
@@ -34,7 +34,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Heat", meta=(ClampMin="0"))
 	float HoverHeatPerSecond = 5.f;
 
-	/** Heat per second at full forward flight. 100 / 12 ≈ 8 s of pure forward flight. */
+	/** Heat per second at full travel flight. 100 / 12 ≈ 8 s of pure travel flight. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Heat", meta=(ClampMin="0"))
 	float ForwardHeatPerSecond = 12.f;
 

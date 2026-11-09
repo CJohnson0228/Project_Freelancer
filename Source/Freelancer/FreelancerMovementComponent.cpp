@@ -19,7 +19,7 @@ EFlightState UFreelancerMovementComponent::GetFlightState() const
 	{
 		return EFlightState::NotFlying;
 	}
-	return BoostAlpha >= 0.5f ? EFlightState::Forward : EFlightState::Hover;
+	return TravelAlpha >= 0.5f ? EFlightState::Travel : EFlightState::Hover;
 }
 
 bool UFreelancerMovementComponent::StartFlight()
@@ -51,7 +51,7 @@ float UFreelancerMovementComponent::GetMaxSpeed() const
 {
 	if (IsInFlight())
 	{
-		return FMath::Lerp(HoverMaxSpeed, ForwardMaxSpeed, BoostAlpha);
+		return FMath::Lerp(HoverMaxSpeed, TravelMaxSpeed, TravelAlpha);
 	}
 	return Super::GetMaxSpeed();
 }
@@ -71,7 +71,7 @@ void UFreelancerMovementComponent::OnMovementModeChanged(EMovementMode PreviousM
 	{
 		// Jets catch you: cancel the fall, keep any upward and horizontal momentum.
 		Velocity.Z = FMath::Max(Velocity.Z, 0.f);
-		BoostAlpha = 0.f;
+		TravelAlpha = 0.f;
 
 		// In flight the suit faces where the camera looks.
 		bSavedOrientRotationToMovement = bOrientRotationToMovement;
@@ -81,8 +81,9 @@ void UFreelancerMovementComponent::OnMovementModeChanged(EMovementMode PreviousM
 	}
 	else if (bWasFlying && !bIsFlying)
 	{
-		BoostAlpha = 0.f;
+		TravelAlpha = 0.f;
 		VerticalInput = 0.f;
+		bWantsTravel = false;
 		bOrientRotationToMovement = bSavedOrientRotationToMovement;
 		bUseControllerDesiredRotation = bSavedUseControllerDesiredRotation;
 	}
@@ -107,9 +108,9 @@ void UFreelancerMovementComponent::PhysFlight(float DeltaTime, int32 Iterations)
 		return;
 	}
 
-	// 1. Blend between hover (0) and forward flight (1).
-	const float BlendTime = bWantsBoost ? BoostBlendInTime : BoostBlendOutTime;
-	BoostAlpha = FMath::FInterpConstantTo(BoostAlpha, bWantsBoost ? 1.f : 0.f, DeltaTime, 1.f / FMath::Max(BlendTime, 0.01f));
+	// 1. Blend between hover (0) and travel flight (1).
+	const float BlendTime = bWantsTravel ? TravelBlendInTime : TravelBlendOutTime;
+	TravelAlpha = FMath::FInterpConstantTo(TravelAlpha, bWantsTravel ? 1.f : 0.f, DeltaTime, 1.f / FMath::Max(BlendTime, 0.01f));
 
 	// 2. Hover target: planar move input plus vertical input. Zero input = hold position and altitude.
 	const FVector MoveDir = Acceleration.GetSafeNormal2D();
@@ -117,18 +118,18 @@ void UFreelancerMovementComponent::PhysFlight(float DeltaTime, int32 Iterations)
 		+ FVector::UpVector * (VerticalInput * HoverVerticalSpeed);
 	const FVector HoverVelocity = FMath::VInterpConstantTo(Velocity, HoverTarget, DeltaTime, HoverAcceleration);
 
-	// 3. Forward target: turn the current heading toward the camera aim at a limited rate and speed up to cruise.
-	FVector ForwardVelocity = HoverVelocity;
-	if (BoostAlpha > 0.f)
+	// 3. Travel target: turn the current heading toward the camera aim at a limited rate and speed up to cruise.
+	FVector TravelVelocity = HoverVelocity;
+	if (TravelAlpha > 0.f)
 	{
 		const FVector AimDir = CharacterOwner->GetControlRotation().Vector();
 		const FVector CurrentDir = Velocity.SizeSquared() > 1.f ? Velocity.GetSafeNormal() : AimDir;
-		const FVector NewDir = FMath::VInterpNormalRotationTo(CurrentDir, AimDir, DeltaTime, ForwardTurnRate);
-		const float NewSpeed = FMath::FInterpConstantTo(Velocity.Size(), ForwardMaxSpeed, DeltaTime, ForwardAcceleration);
-		ForwardVelocity = NewDir * NewSpeed;
+		const FVector NewDir = FMath::VInterpNormalRotationTo(CurrentDir, AimDir, DeltaTime, TravelTurnRate);
+		const float NewSpeed = FMath::FInterpConstantTo(Velocity.Size(), TravelMaxSpeed, DeltaTime, TravelAcceleration);
+		TravelVelocity = NewDir * NewSpeed;
 	}
 
-	Velocity = FMath::Lerp(HoverVelocity, ForwardVelocity, BoostAlpha);
+	Velocity = FMath::Lerp(HoverVelocity, TravelVelocity, TravelAlpha);
 
 	// 4. Move and resolve collisions.
 	Iterations++;
@@ -143,7 +144,7 @@ void UFreelancerMovementComponent::PhysFlight(float DeltaTime, int32 Iterations)
 
 	if (Hit.Time < 1.f)
 	{
-		// Flying down into walkable ground lands, in hover or forward flight.
+		// Flying down into walkable ground lands, in hover or travel flight.
 		if (bWantsToLand && IsValidLandingSpot(UpdatedComponent->GetComponentLocation(), Hit))
 		{
 			const float RemainingTime = DeltaTime * (1.f - Hit.Time);

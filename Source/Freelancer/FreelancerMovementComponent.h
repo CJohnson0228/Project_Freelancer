@@ -20,7 +20,7 @@ enum class EFlightState : uint8
 {
 	NotFlying,
 	Hover,
-	Forward,
+	Travel,
 };
 
 /**
@@ -28,10 +28,11 @@ enum class EFlightState : uint8
  *
  * Flight has two states that blend continuously:
  *  - Hover: slow, strafes on move input, ascends/descends on vertical input, holds altitude, faces the camera.
- *  - Forward: boost held. Fast, steers toward where the camera looks, with a limited turn rate.
- * BoostAlpha (0 = hover, 1 = forward) blends between them over BoostBlendInTime / BoostBlendOutTime.
+ *    (Hovering while moving is "strafe flight"; the character leans into it visually.)
+ *  - Travel: toggled on. Fast, steers toward where the camera looks, with a limited turn rate.
+ * TravelAlpha (0 = hover, 1 = travel) blends between them over TravelBlendInTime / TravelBlendOutTime.
  *
- * Landing: descend onto a walkable surface while hovering.
+ * Landing: fly down onto a walkable surface (hover or travel).
  * All tuning is EditAnywhere so it can be adjusted on the character Blueprint without recompiling.
  */
 UCLASS(ClassGroup=(Freelancer), meta=(BlueprintSpawnableComponent))
@@ -52,33 +53,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Hover", meta=(ClampMin="0", ForceUnits="cm/s"))
 	float HoverVerticalSpeed = 600.f;
 
-	/** How fast hover velocity approaches its target, including braking out of forward flight (cm/s²). */
+	/** How fast hover velocity approaches its target, including braking out of travel flight (cm/s²). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Hover", meta=(ClampMin="0"))
 	float HoverAcceleration = 2500.f;
 
-	// --- Forward flight tuning ---
+	// --- Travel flight tuning ---
 
-	/** Cruise speed in forward flight (cm/s). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Forward", meta=(ClampMin="0", ForceUnits="cm/s"))
-	float ForwardMaxSpeed = 2500.f;
+	/** Cruise speed in travel flight (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Travel", meta=(ClampMin="0", ForceUnits="cm/s"))
+	float TravelMaxSpeed = 2500.f;
 
-	/** How fast forward flight reaches cruise speed (cm/s²). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Forward", meta=(ClampMin="0"))
-	float ForwardAcceleration = 3000.f;
+	/** How fast travel flight reaches cruise speed (cm/s²). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Travel", meta=(ClampMin="0"))
+	float TravelAcceleration = 3000.f;
 
 	/** Max rate the flight direction turns toward the camera's aim (degrees/s). Lower = wider arcs. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Forward", meta=(ClampMin="0"))
-	float ForwardTurnRate = 120.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Travel", meta=(ClampMin="0"))
+	float TravelTurnRate = 120.f;
 
 	// --- Blend ---
 
-	/** Seconds to go from hover to full forward flight when boost is held. */
+	/** Seconds to go from hover to full travel flight. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Blend", meta=(ClampMin="0.01", ForceUnits="s"))
-	float BoostBlendInTime = 0.5f;
+	float TravelBlendInTime = 0.5f;
 
-	/** Seconds to go from forward flight back to hover when boost is released. */
+	/** Seconds to go from travel flight back to hover. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Blend", meta=(ClampMin="0.01", ForceUnits="s"))
-	float BoostBlendOutTime = 0.8f;
+	float TravelBlendOutTime = 0.8f;
 
 	// --- Landing ---
 
@@ -100,9 +101,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Flight")
 	void StopFlight();
 
-	/** Hold to blend into forward flight. */
+	/** true = blend into travel flight, false = blend back to hover. Cleared when flight ends. */
 	UFUNCTION(BlueprintCallable, Category="Flight")
-	void SetWantsBoost(bool bInWantsBoost) { bWantsBoost = bInWantsBoost; }
+	void SetWantsTravel(bool bInWantsTravel) { bWantsTravel = bInWantsTravel; }
+
+	UFUNCTION(BlueprintPure, Category="Flight")
+	bool WantsTravel() const { return bWantsTravel; }
 
 	/** -1 = descend, 0 = hold altitude, +1 = ascend. */
 	UFUNCTION(BlueprintCallable, Category="Flight")
@@ -116,9 +120,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Flight")
 	EFlightState GetFlightState() const;
 
-	/** 0 = pure hover, 1 = full forward flight. */
+	/** 0 = pure hover, 1 = full travel flight. */
 	UFUNCTION(BlueprintPure, Category="Flight")
-	float GetBoostAlpha() const { return BoostAlpha; }
+	float GetTravelAlpha() const { return TravelAlpha; }
 
 	//~ UCharacterMovementComponent
 	virtual float GetMaxSpeed() const override;
@@ -134,9 +138,9 @@ private:
 	/** True when the pilot is heading down (descend held, or sinking), so touching ground should land. */
 	bool WantsToLand() const;
 
-	float BoostAlpha = 0.f;
+	float TravelAlpha = 0.f;
 	float VerticalInput = 0.f;
-	bool bWantsBoost = false;
+	bool bWantsTravel = false;
 
 	/** Rotation settings saved on entering flight and restored on leaving. */
 	bool bSavedOrientRotationToMovement = true;

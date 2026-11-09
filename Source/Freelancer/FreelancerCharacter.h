@@ -57,21 +57,49 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MouseLookAction;
 
-	/** Flight: hold to descend while hovering */
+	// Flight controls follow Anthem's defaults:
+	//   Jump (Space / A): jump; in mid-air, hover; while flying, cut the jets and drop.
+	//   Travel (Shift / L3): on the ground, sprint; in the air, toggle travel flight.
+	//   Hover (R3): in the air, hover (from a fall or from travel flight).
+	//   Ascend / Descend (E / Q): hold while hovering to change altitude (keyboard only for now).
+
+	/** Flight: on the ground sprint, in the air toggle travel flight */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyTravelAction;
+
+	/** Flight: in the air, hover */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyHoverAction;
+
+	/** Flight: hold to rise while hovering */
+	UPROPERTY(EditAnywhere, Category="Input|Flight")
+	UInputAction* FlyAscendAction;
+
+	/** Flight: hold to sink while hovering */
 	UPROPERTY(EditAnywhere, Category="Input|Flight")
 	UInputAction* FlyDescendAction;
-
-	/** Flight: hold to boost into forward flight */
-	UPROPERTY(EditAnywhere, Category="Input|Flight")
-	UInputAction* FlyBoostAction;
-
-	/** Flight: press to cut the jets and drop */
-	UPROPERTY(EditAnywhere, Category="Input|Flight")
-	UInputAction* FlyDropAction;
 
 	/** True while a suit is worn. Flight only works in a suit (missions, not hubs or the ship). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Suit")
 	bool bSuitEquipped = true;
+
+	/** Ground speed while sprinting (cm/s). Walking speed is the movement component's MaxWalkSpeed. */
+	UPROPERTY(EditAnywhere, Category="Movement")
+	float SprintSpeed = 800.f;
+
+	// --- Flight body orientation (visual only; the collision capsule stays upright) ---
+
+	/** How far the body leans into hover/strafe movement at full hover speed (degrees). */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	float HoverMaxLean = 20.f;
+
+	/** Below this speed, travel flight keeps the hover lean instead of lining up with velocity (cm/s). */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	float TravelAlignMinSpeed = 100.f;
+
+	/** How quickly the body turns toward its target orientation. */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	float BodyRotationInterpSpeed = 6.f;
 
 	// --- Flight camera ---
 
@@ -83,7 +111,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Camera|Flight")
 	float FlightArmLength = 550.f;
 
-	/** Extra boom length at full forward speed (cm). */
+	/** Extra boom length at full travel speed (cm). */
 	UPROPERTY(EditAnywhere, Category="Camera|Flight")
 	float FlightArmSpeedBonus = 200.f;
 
@@ -91,7 +119,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Camera|Flight")
 	float WalkFOV = 90.f;
 
-	/** Field of view at full forward flight speed (degrees). */
+	/** Field of view at full travel flight speed (degrees). */
 	UPROPERTY(EditAnywhere, Category="Camera|Flight")
 	float FlightMaxFOV = 110.f;
 
@@ -105,11 +133,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Animation|Flight")
 	TObjectPtr<UAnimSequenceBase> HoverAnim;
 
-	/** Looping pose played in forward (boosted) flight. */
+	/** Looping pose played in travel flight. Authored upright: the code tips the body to face along the velocity. */
 	UPROPERTY(EditAnywhere, Category="Animation|Flight")
-	TObjectPtr<UAnimSequenceBase> ForwardAnim;
+	TObjectPtr<UAnimSequenceBase> TravelAnim;
 
-	/** Cross-fade time between walking, hover and forward poses (seconds). */
+	/** Cross-fade time between walking, hover and travel poses (seconds). */
 	UPROPERTY(EditAnywhere, Category="Animation|Flight")
 	float FlightAnimBlendTime = 0.3f;
 
@@ -126,6 +154,7 @@ public:
 	/** Constructor */
 	AFreelancerCharacter(const FObjectInitializer& ObjectInitializer);
 
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -141,11 +170,18 @@ protected:
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
 
+	void FlyTravelPressed();
+	void FlyHoverPressed();
+	void FlyAscendStarted();
+	void FlyAscendCompleted();
 	void FlyDescendStarted();
 	void FlyDescendCompleted();
-	void FlyBoostStarted();
-	void FlyBoostCompleted();
-	void FlyDrop();
+
+	/** Light the jets if we are airborne, wearing a suit, and not overheated. */
+	bool TryStartFlight();
+
+	void SetSprinting(bool bNewSprinting);
+	void UpdateSprint();
 
 	/** Push held ascend/descend input to the movement component. */
 	void UpdateFlightVerticalInput();
@@ -153,8 +189,23 @@ protected:
 	void UpdateFlightCamera(float DeltaSeconds);
 	void DrawFlightDebug() const;
 
-	/** Swap the hover / forward flight loops in and out as the flight state changes. */
+	/** Swap the hover / travel flight loops in and out as the flight state changes. */
 	void UpdateFlightAnimation();
+
+	/** Lean into hover/strafe movement; in travel flight point the head along the velocity. */
+	void UpdateFlightBodyRotation(float DeltaSeconds);
+
+	/** The mesh's relative transform from the Blueprint, captured at BeginPlay. */
+	FVector BaseMeshLocation = FVector::ZeroVector;
+	FQuat BaseMeshRotation = FQuat::Identity;
+
+	/** Current extra rotation applied to the mesh, about the capsule centre, in actor space. */
+	FQuat BodyRotation = FQuat::Identity;
+
+	bool bSprinting = false;
+
+	/** MaxWalkSpeed from the Blueprint, restored when sprinting stops (-1 until first sprint). */
+	float WalkSpeed = -1.f;
 
 	/** Flight state whose animation is currently playing. */
 	EFlightState PlayingFlightState = EFlightState::NotFlying;

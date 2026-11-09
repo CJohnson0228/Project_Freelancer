@@ -31,7 +31,7 @@ void UFlightHeatComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (Movement->IsInFlight())
 	{
 		TimeSinceFlight = 0.f;
-		const float Rate = FMath::Lerp(HoverHeatPerSecond, ForwardHeatPerSecond, Movement->GetBoostAlpha());
+		const float Rate = FMath::Lerp(HoverHeatPerSecond, ForwardHeatPerSecond, Movement->GetTravelAlpha());
 		Heat = FMath::Min(Heat + Rate * DeltaTime, MaxHeat);
 
 		if (Heat >= MaxHeat)
