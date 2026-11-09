@@ -14,6 +14,7 @@ class UFreelancerMovementComponent;
 class UFlightHeatComponent;
 class UInputAction;
 class UAnimSequenceBase;
+class USkeletalMesh;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -78,6 +79,14 @@ protected:
 	/** Flight: hold to sink while hovering */
 	UPROPERTY(EditAnywhere, Category="Input|Flight")
 	UInputAction* FlyDescendAction;
+
+	/** Debug: switch to the next suit in DebugSuits (Tab / D-pad right) */
+	UPROPERTY(EditAnywhere, Category="Input|Debug")
+	UInputAction* DebugNextSuitAction;
+
+	/** Debug: suit meshes to cycle through for testing. All share the mannequin skeleton. */
+	UPROPERTY(EditAnywhere, Category="Suit|Debug")
+	TArray<TObjectPtr<USkeletalMesh>> DebugSuits;
 
 	/** True while a suit is worn. Flight only works in a suit (missions, not hubs or the ship). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Suit")
@@ -180,6 +189,9 @@ protected:
 	/** Light the jets if we are airborne, wearing a suit, and not overheated. */
 	bool TryStartFlight();
 
+	/** Swap the character's mesh to the next entry in DebugSuits. */
+	void DebugNextSuit();
+
 	void SetSprinting(bool bNewSprinting);
 	void UpdateSprint();
 
@@ -203,6 +215,9 @@ protected:
 	FQuat BodyRotation = FQuat::Identity;
 
 	bool bSprinting = false;
+
+	/** Index into DebugSuits of the suit being worn (none until the first switch). */
+	int32 DebugSuitIndex = INDEX_NONE;
 
 	/** MaxWalkSpeed from the Blueprint, restored when sprinting stops (-1 until first sprint). */
 	float WalkSpeed = -1.f;

@@ -15,6 +15,7 @@
 #include "FlightHeatComponent.h"
 #include "Engine/Engine.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
@@ -90,6 +91,12 @@ void AFreelancerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(FlyDescendAction, ETriggerEvent::Started, this, &AFreelancerCharacter::FlyDescendStarted);
 			EnhancedInputComponent->BindAction(FlyDescendAction, ETriggerEvent::Completed, this, &AFreelancerCharacter::FlyDescendCompleted);
+		}
+
+		// Debug
+		if (DebugNextSuitAction)
+		{
+			EnhancedInputComponent->BindAction(DebugNextSuitAction, ETriggerEvent::Started, this, &AFreelancerCharacter::DebugNextSuit);
 		}
 
 		// Moving
@@ -263,6 +270,37 @@ void AFreelancerCharacter::FlyHoverPressed()
 	else
 	{
 		TryStartFlight();
+	}
+}
+
+void AFreelancerCharacter::DebugNextSuit()
+{
+	if (DebugSuits.IsEmpty() || !GetMesh())
+	{
+		return;
+	}
+
+	// Start from whichever suit is worn now, so the first press always changes something.
+	if (DebugSuitIndex == INDEX_NONE)
+	{
+		DebugSuitIndex = DebugSuits.IndexOfByKey(GetMesh()->GetSkeletalMeshAsset());
+	}
+	DebugSuitIndex = (DebugSuitIndex + 1) % DebugSuits.Num();
+
+	USkeletalMesh* Suit = DebugSuits[DebugSuitIndex];
+	if (!Suit)
+	{
+		return;
+	}
+
+	// Every suit is rigged to the same mannequin skeleton, so the anim blueprint keeps working.
+	GetMesh()->SetSkeletalMeshAsset(Suit);
+	PlayingFlightState = EFlightState::NotFlying; // re-start the flight loop on the new mesh if flying
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 1, 3.f, FColor::Yellow,
+			FString::Printf(TEXT("Suit %d/%d: %s"), DebugSuitIndex + 1, DebugSuits.Num(), *Suit->GetName()));
 	}
 }
 
