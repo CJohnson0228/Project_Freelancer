@@ -80,6 +80,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Blend", meta=(ClampMin="0.01", ForceUnits="s"))
 	float BoostBlendOutTime = 0.8f;
 
+	// --- Landing ---
+
+	/** Moving down faster than this counts as "trying to land" even without holding descend. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Landing", meta=(ClampMin="0", ForceUnits="cm/s"))
+	float LandingMinDescentSpeed = 50.f;
+
+	/** While descending, land when walkable floor is this close under the capsule. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Flight|Landing", meta=(ClampMin="0", ForceUnits="cm"))
+	float LandingFloorDistance = 15.f;
+
 	// --- Control ---
 
 	/** Enter flight. Only valid while falling (jump, then jump again). Returns true if flight started. */
@@ -120,6 +130,9 @@ protected:
 
 private:
 	void PhysFlight(float DeltaTime, int32 Iterations);
+
+	/** True when the pilot is heading down (descend held, or sinking), so touching ground should land. */
+	bool WantsToLand() const;
 
 	float BoostAlpha = 0.f;
 	float VerticalInput = 0.f;

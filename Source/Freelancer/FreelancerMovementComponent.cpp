@@ -40,6 +40,13 @@ void UFreelancerMovementComponent::StopFlight()
 	}
 }
 
+bool UFreelancerMovementComponent::WantsToLand() const
+{
+	// Holding descend always counts; otherwise the suit must actually be moving down.
+	// Hovering in place just above the ground (no input) does not land.
+	return VerticalInput < 0.f || Velocity.Z < -LandingMinDescentSpeed;
+}
+
 float UFreelancerMovementComponent::GetMaxSpeed() const
 {
 	if (IsInFlight())
@@ -129,15 +136,15 @@ void UFreelancerMovementComponent::PhysFlight(float DeltaTime, int32 Iterations)
 
 	const FVector OldLocation = UpdatedComponent->GetComponentLocation();
 	const FVector Delta = Velocity * DeltaTime;
+	// Decide this before moving: after a blocked move the velocity is recomputed and loses its downward part.
+	const bool bWantsToLand = WantsToLand();
 	FHitResult Hit(1.f);
 	SafeMoveUpdatedComponent(Delta, UpdatedComponent->GetComponentQuat(), true, Hit);
 
 	if (Hit.Time < 1.f)
 	{
-		// Land when hovering down onto a walkable surface.
-		const bool bDescending = Velocity.Z <= 0.f;
-		const bool bHovering = BoostAlpha < 0.5f;
-		if (bHovering && bDescending && IsValidLandingSpot(UpdatedComponent->GetComponentLocation(), Hit))
+		// Flying down into walkable ground lands, in hover or forward flight.
+		if (bWantsToLand && IsValidLandingSpot(UpdatedComponent->GetComponentLocation(), Hit))
 		{
 			const float RemainingTime = DeltaTime * (1.f - Hit.Time);
 			ProcessLanded(Hit, RemainingTime, Iterations);
@@ -146,6 +153,20 @@ void UFreelancerMovementComponent::PhysFlight(float DeltaTime, int32 Iterations)
 
 		HandleImpact(Hit, DeltaTime, Delta);
 		SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
+	}
+
+	// 5. Floor probe. A shallow descent can slide along the ground without a clean landing hit, which
+	// left the suit skimming along at ground height. If we are heading down and walkable floor is
+	// within a few centimetres under the capsule, land.
+	if (bWantsToLand)
+	{
+		FFindFloorResult Floor;
+		FindFloor(UpdatedComponent->GetComponentLocation(), Floor, false);
+		if (Floor.IsWalkableFloor() && Floor.FloorDist <= LandingFloorDistance)
+		{
+			ProcessLanded(Floor.HitResult, 0.f, Iterations);
+			return;
+		}
 	}
 
 	// Derive velocity from the actual move, so velocity into walls doesn't build up.

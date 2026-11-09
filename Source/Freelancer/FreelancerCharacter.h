@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "FreelancerMovementComponent.h"
 #include "FreelancerCharacter.generated.h"
 
 class USpringArmComponent;
@@ -12,6 +13,7 @@ class UCameraComponent;
 class UFreelancerMovementComponent;
 class UFlightHeatComponent;
 class UInputAction;
+class UAnimSequenceBase;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -97,6 +99,24 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Camera|Flight")
 	float CameraInterpSpeed = 4.f;
 
+	// --- Flight animation ---
+
+	/** Looping pose played while hovering. */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	TObjectPtr<UAnimSequenceBase> HoverAnim;
+
+	/** Looping pose played in forward (boosted) flight. */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	TObjectPtr<UAnimSequenceBase> ForwardAnim;
+
+	/** Cross-fade time between walking, hover and forward poses (seconds). */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	float FlightAnimBlendTime = 0.3f;
+
+	/** Anim blueprint slot the flight poses play in. ABP_Unarmed has "DefaultSlot". */
+	UPROPERTY(EditAnywhere, Category="Animation|Flight")
+	FName FlightAnimSlot = FName("DefaultSlot");
+
 	/** Show an on-screen flight debug readout (state, speed, heat). */
 	UPROPERTY(EditAnywhere, Category="Debug")
 	bool bShowFlightDebug = true;
@@ -132,6 +152,12 @@ protected:
 
 	void UpdateFlightCamera(float DeltaSeconds);
 	void DrawFlightDebug() const;
+
+	/** Swap the hover / forward flight loops in and out as the flight state changes. */
+	void UpdateFlightAnimation();
+
+	/** Flight state whose animation is currently playing. */
+	EFlightState PlayingFlightState = EFlightState::NotFlying;
 
 	bool bAscendHeld = false;
 	bool bDescendHeld = false;

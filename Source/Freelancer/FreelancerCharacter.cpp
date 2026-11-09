@@ -14,6 +14,9 @@
 #include "FreelancerMovementComponent.h"
 #include "FlightHeatComponent.h"
 #include "Engine/Engine.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
 
 AFreelancerCharacter::AFreelancerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UFreelancerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -230,10 +233,51 @@ void AFreelancerCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	UpdateFlightCamera(DeltaSeconds);
+	UpdateFlightAnimation();
 
 	if (bShowFlightDebug && IsLocallyControlled())
 	{
 		DrawFlightDebug();
+	}
+}
+
+void AFreelancerCharacter::UpdateFlightAnimation()
+{
+	// The template anim blueprint (ABP_Unarmed) only knows walking and falling. Rather than editing
+	// its graph, we play the flight loops into its "DefaultSlot", which overrides the whole body while
+	// a slot animation is playing and blends back to normal locomotion when it stops.
+	const UFreelancerMovementComponent* Movement = GetFreelancerMovement();
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Movement || !Anim)
+	{
+		return;
+	}
+
+	const EFlightState State = Movement->GetFlightState();
+	if (State == PlayingFlightState)
+	{
+		return;
+	}
+	PlayingFlightState = State;
+
+	if (State == EFlightState::NotFlying)
+	{
+		Anim->StopSlotAnimation(FlightAnimBlendTime, FlightAnimSlot);
+		return;
+	}
+
+	UAnimSequenceBase* Sequence = State == EFlightState::Forward ? ForwardAnim.Get() : HoverAnim.Get();
+	if (!Sequence)
+	{
+		return;
+	}
+
+	// Playing a new animation in the same slot cross-fades out the previous one.
+	UAnimMontage* Montage = Anim->PlaySlotAnimationAsDynamicMontage(Sequence, FlightAnimSlot, FlightAnimBlendTime, FlightAnimBlendTime);
+	if (Montage)
+	{
+		// Dynamic montages have one section, "Default". Pointing it at itself loops until we stop it.
+		Anim->Montage_SetNextSection(FName("Default"), FName("Default"), Montage);
 	}
 }
 
