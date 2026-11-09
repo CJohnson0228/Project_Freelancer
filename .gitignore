@@ -1,0 +1,26 @@
+# Unreal build / cache output
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Generated project files (regenerate with GenerateProjectFiles)
+Makefile
+*.code-workspace
+.vscode/
+.idea/
+.vs/
+*.sln
+*.suo
+*.xcworkspace
+compile_commands.json
+cmake-build-*/
+CMakeLists.txt
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*~
