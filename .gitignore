@@ -24,3 +24,9 @@ CMakeLists.txt
 Thumbs.db
 *.swp
 *~
+
+# Design docs, lore and reference art stay local (not part of the public repo)
+Docs/
+
+# JetBrains Rider plugin (Rider reinstalls it)
+Plugins/Developer/RiderLink/
